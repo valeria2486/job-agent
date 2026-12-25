@@ -10,8 +10,19 @@ from flask import Flask
 
 app = Flask(__name__)
 
+@app.route("/")
+def index():
+    return "OK", 200
+
+@app.route("/health")
+def health():
+    return "OK", 200
+
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
+GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "")
+GIST_ID = os.environ.get("GIST_ID", "")
+GIST_FILENAME = "seen.json"
 
 SEARCH_QUERIES = [
     "бизнес-ассистент удаленно",
@@ -21,7 +32,6 @@ SEARCH_QUERIES = [
     "администратор проектов удаленно",
     "операционный менеджер удаленно",
     "операционный ассистент удаленно",
-    "бизнес-аналитик удаленно",
     "аналитик отчетности удаленно",
     "специалист по автоматизации бизнес-процессов удаленно",
     "финансовый ассистент удаленно",
@@ -38,14 +48,14 @@ ROLE_KEYWORDS = [
     "помощник руководителя", "ассистент руководителя", "ассистент ceo", "executive assistant",
     "координатор проектов", "руководитель проектов", "администратор проектов", "project administrator",
     "операционный менеджер", "операционный ассистент",
-    "бизнес-аналитик", "бизнес аналитик", "аналитик отчетности", "аналитик отчётности",
+    "аналитик отчетности", "аналитик отчётности",
     "специалист по автоматизации", "автоматизация бизнес-процессов", "автоматизация процессов",
     "финансовый ассистент", "специалист по сверкам", "сверка взаиморасчетов", "сверка взаиморасчётов", "сверки",
     "менеджер по закупкам", "специалист по закупкам", "менеджер по снабжению", "специалист по снабжению",
     "секретарь", "секретарь-референт", "документовед",
     "делопроизводитель", "специалист по документообороту",
     "специалист по работе с таблицами", "работа с таблицами", "оператор excel",
-    "excel", "google sheets", "google таблицы", "аналитик данных",
+    "excel", "google sheets", "google таблицы",
     "координатор", "ассистент", "офис-менеджер", "административный менеджер"
 ]
 
@@ -56,11 +66,14 @@ STOP_WORDS = [
     "колл-центр", "call-центр", "холодные звонки", "сетевой маркетинг", "страховой агент",
     "вахта", "2/2", "3/3", "6/1", "сменный график", "работа по выходным", "без выходных",
     "сутки", "английский b2", "английский c1", "english b2", "english c1",
-    "свободный английский", "fluent english"
+    "свободный английский", "fluent english",
+    "бизнес-аналитик", "бизнес аналитик", "системный аналитик", "data analyst",
+    "аналитик данных", "программист", "разработчик", "тестировщик", "devops",
+    "python-разработчик", "верстальщик"
 ]
 
 MIN_SALARY = 100000
-MAX_SEND_PER_RUN = 18
+MAX_SEND_PER_RUN = 15
 MAX_HH_PER_RUN = 6
 CHECK_EVERY_HOURS = 4
 
@@ -71,19 +84,63 @@ HEADERS = {
 
 
 def load_seen():
+    if GITHUB_TOKEN and GIST_ID:
+        try:
+            r = requests.get(
+                f"https://api.github.com/gists/{GIST_ID}",
+                headers={
+                    "Authorization": f"Bearer {GITHUB_TOKEN}",
+                    "Accept": "application/vnd.github+json",
+                },
+                timeout=15,
+            )
+            if r.status_code == 200:
+                files = r.json().get("files", {})
+                f = files.get(GIST_FILENAME)
+                if f and "content" in f:
+                    data = json.loads(f["content"])
+                    if isinstance(data, list):
+                        print(f"seen.json загружен из Gist: {len(data)} записей")
+                        return set(str(x) for x in data)
+            else:
+                print("Gist load status:", r.status_code, r.text[:200])
+        except Exception as e:
+            print("Ошибка загрузки seen из Gist:", e)
+
     if os.path.exists(SEEN_FILE):
         try:
             with open(SEEN_FILE, encoding="utf-8") as f:
-                return set(json.load(f))
+                return set(str(x) for x in json.load(f))
         except Exception:
             return set()
     return set()
 
 
 def save_seen(seen):
+    items = sorted(list(seen))[-3000:]
+    if GITHUB_TOKEN and GIST_ID:
+        try:
+            content = json.dumps(items, ensure_ascii=False)
+            r = requests.patch(
+                f"https://api.github.com/gists/{GIST_ID}",
+                headers={
+                    "Authorization": f"Bearer {GITHUB_TOKEN}",
+                    "Accept": "application/vnd.github+json",
+                },
+                json={"files": {GIST_FILENAME: {"content": content}}},
+                timeout=15,
+            )
+            if r.status_code in (200, 201):
+                print(f"seen.json сохранён в Gist ({len(items)} записей)")
+                return
+            else:
+                print("Gist save status:", r.status_code, r.text[:200])
+        except Exception as e:
+            print("Ошибка сохранения seen в Gist:", e)
+
     try:
         with open(SEEN_FILE, "w", encoding="utf-8") as f:
-            json.dump(list(seen), f)
+            json.dump(items, f)
     except Exception as e:
         print("Ошибка сохранения seen.json:", e)
 
@@ -126,6 +183,10 @@ def passes_filters(title: str, company: str, description: str, source_remote_ok=
     return True, "OK"
 
 
+def normalize_key(title: str, company: str) -> str:
+    return re.sub(r'\W+', '', (title + company).lower())
+
+
 def fetch_hh_rss():
     jobs = []
     for q in SEARCH_QUERIES:
@@ -158,7 +219,7 @@ def fetch_hh_rss():
 
 def fetch_trudvsem():
     jobs = []
-    for query in ("удаленно", "дистанционно", "секретарь", "делопроизводитель", "аналитик"):
+    for query in ("удаленно", "дистанционно", "секретарь", "делопроизводитель", "отчетность"):
         try:
             r = requests.get(
                 "https://opendata.trudvsem.ru/api/v1/vacancies",
@@ -192,7 +253,7 @@ def fetch_trudvsem():
 
 def fetch_habr():
     jobs = []
-    for q in ("ассистент", "секретарь", "делопроизводитель", "координатор", "закупки", "excel", "аналитик", "автоматизация", "финансы"):
+    for q in ("ассистент", "секретарь", "делопроизводитель", "координатор", "закупки", "excel", "отчетность", "документооборот", "финансовый ассистент"):
         try:
             r = requests.get(
                 "https://career.habr.com/api/frontend/vacancies",
@@ -292,13 +353,21 @@ def run_job_search():
 
     sent = 0
     sent_hh = 0
+    batch_seen_ids = set()
+    batch_seen_keys = set()
+
     for job in all_jobs:
         if sent >= MAX_SEND_PER_RUN:
             break
         if job.get("source") == "hh" and sent_hh >= MAX_HH_PER_RUN:
             continue
-        jid = job.get("id")
-        if not jid or jid in seen:
+
+        jid = str(job.get("id", ""))
+        key = normalize_key(job.get("title", ""), job.get("company", ""))
+
+        if not jid or jid in seen or jid in batch_seen_ids:
+            continue
+        if key in batch_seen_keys:
             continue
 
         ok, reason = passes_filters(job["title"], job["company"], job.get("desc", ""), job.get("remote_ok", False))
@@ -316,6 +385,8 @@ def run_job_search():
         try:
             send_telegram(job, salary_note)
             seen.add(jid)
+            batch_seen_ids.add(jid)
+            batch_seen_keys.add(key)
             sent += 1
             if job.get("source") == "hh":
                 sent_hh += 1
@@ -334,11 +405,6 @@ def background_worker():
         except Exception as e:
             print("Ошибка в фоне:", e)
         time.sleep(CHECK_EVERY_HOURS * 3600)
-
-
-@app.route("/health")
-def health():
-    return "OK", 200
 
 
 if __name__ == "__main__":
