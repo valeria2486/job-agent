@@ -13,7 +13,6 @@ app = Flask(__name__)
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
 
-# ==== КЛЮЧЕВЫЕ СЛОВА ДЛЯ ПОИСКА ====
 SEARCH_QUERIES = [
     "бизнес-ассистент удаленно",
     "помощник руководителя удаленно",
@@ -34,7 +33,6 @@ SEARCH_QUERIES = [
     "оператор excel удаленно",
 ]
 
-# Обязательные слова в заголовке/тексте (роль)
 ROLE_KEYWORDS = [
     "бизнес-ассистент", "бизнес ассистент", "бизнес-координатор", "бизнес координатор",
     "помощник руководителя", "ассистент руководителя", "ассистент ceo", "executive assistant",
@@ -51,7 +49,6 @@ ROLE_KEYWORDS = [
     "координатор", "ассистент", "офис-менеджер", "административный менеджер"
 ]
 
-# Стоп-слова (личные поручения, плохой график, нецелевые роли, высокий английский)
 STOP_WORDS = [
     "личные поручения", "личного характера", "заказ билетов", "бронирование ресторан",
     "ресторан", "подарк", "клининг", "уборк", "личный водитель", "няня", "сиделка",
@@ -63,7 +60,8 @@ STOP_WORDS = [
 ]
 
 MIN_SALARY = 100000
-MAX_SEND_PER_RUN = 15
+MAX_SEND_PER_RUN = 18
+MAX_HH_PER_RUN = 6
 CHECK_EVERY_HOURS = 4
 
 SEEN_FILE = "seen.json"
@@ -91,16 +89,15 @@ def save_seen(seen):
 
 
 def parse_salary(text: str):
-    """Возвращает (min_sal, max_sal) или (None, None)."""
     t = text.lower().replace("\u00a0", " ")
     nums = []
-    for m in re.finditer(r'(\d{2,3}(?:[ \d]{1,4}\d)?)\s*(к|k|тыс|000|₽|руб)', t):
+    for m in re.finditer(r'(\d{2,3}(?:[ \d]{1,4}\d)?)\s*(к|k|тыс|000|₽|руб|т\.р)', t):
         raw = re.sub(r'\D', '', m.group(1))
         if not raw:
             continue
         val = int(raw)
         suffix = m.group(2)
-        if suffix in ("к", "k", "тыс"):
+        if suffix in ("к", "k", "тыс", "т.р"):
             val *= 1000
         elif val < 1000:
             continue
@@ -117,72 +114,48 @@ def is_remote(text: str) -> bool:
 
 def passes_filters(title: str, company: str, description: str, source_remote_ok=False):
     full = f"{title} {company} {description}".lower()
-
-    # 1. Стоп-слова
     if any(sw in full for sw in STOP_WORDS):
-        return False, "стоп-слово/условие"
-
-    # 2. Удалёнка
+        return False, "стоп-слово"
     if not source_remote_ok and not is_remote(full):
         return False, "не удалёнка"
-
-    # 3. Соответствие роли
     if not any(kw in full for kw in ROLE_KEYWORDS):
         return False, "не по роли"
-
-    # 4. Зарплата
     s_min, s_max = parse_salary(full)
     if s_max is not None and s_max < MIN_SALARY:
         return False, f"зп ниже {MIN_SALARY}"
-
     return True, "OK"
 
 
-# ==== ИСТОЧНИК 1: hh.ru RSS ====
 def fetch_hh_rss():
     jobs = []
     for q in SEARCH_QUERIES:
         try:
             r = requests.get(
                 "https://hh.ru/search/vacancy/rss",
-                params={
-                    "text": q,
-                    "area": "113",
-                    "schedule": "remote",
-                    "search_period": "3",
-                },
-                headers=HEADERS,
-                timeout=20
+                params={"text": q, "area": "113", "schedule": "remote", "search_period": "3"},
+                headers=HEADERS, timeout=20
             )
             if r.status_code != 200:
-                print("hh rss status:", r.status_code)
                 continue
             root = ET.fromstring(r.content)
             for item in root.findall(".//item"):
                 title = (item.findtext("title") or "").strip()
                 link = (item.findtext("link") or "").strip()
-                desc = re.sub(r"<[^>]+>", " ", item.findtext("description") or "")
-                desc = html.unescape(desc)
-                company = ""
+                desc = html.unescape(re.sub(r"<[^>]+>", " ", item.findtext("description") or ""))
                 parts = title.split(" — ")
-                if len(parts) >= 2:
-                    company = parts[-1]
+                company = parts[-1] if len(parts) >= 2 else "hh.ru"
                 jobs.append({
                     "id": "hh_" + re.sub(r'\W+', '', link)[-40:],
-                    "title": title,
-                    "company": company or "hh.ru",
-                    "location": "Россия (удалённо)",
-                    "url": link,
-                    "desc": desc,
-                    "remote_ok": True
+                    "title": title, "company": company,
+                    "location": "Россия (удалённо)", "url": link,
+                    "desc": desc, "remote_ok": True, "source": "hh"
                 })
         except Exception as e:
             print("Ошибка hh RSS:", e)
-        time.sleep(0.5)
+        time.sleep(0.3)
     return jobs
 
 
-# ==== ИСТОЧНИК 2: Работа России (trudvsem.ru) ====
 def fetch_trudvsem():
     jobs = []
     for query in ("удаленно", "дистанционно", "секретарь", "делопроизводитель", "аналитик"):
@@ -190,34 +163,33 @@ def fetch_trudvsem():
             r = requests.get(
                 "https://opendata.trudvsem.ru/api/v1/vacancies",
                 params={"text": query, "limit": 30},
-                headers=HEADERS,
-                timeout=20
+                headers=HEADERS, timeout=20
             )
             if r.status_code != 200:
                 continue
-            vacancies = r.json().get("results", {}).get("vacancies", [])
-            for item in vacancies:
+            for item in r.json().get("results", {}).get("vacancies", []):
                 v = item.get("vacancy", {})
                 title = v.get("job-name", "")
                 company = (v.get("company") or {}).get("name", "")
                 region = (v.get("region") or {}).get("name", "Россия")
-                desc = f"{v.get('schedule', '')} {v.get('duty', '')} {v.get('requirements', '')}"
+                sal = ""
+                if v.get("salary_min"):
+                    sal += f" от {v.get('salary_min')}"
+                if v.get("salary_max"):
+                    sal += f" до {v.get('salary_max')}"
+                desc = f"{v.get('schedule', '')} {v.get('duty', '')} {v.get('requirements', '')} {sal}"
                 jobs.append({
                     "id": "trud_" + str(v.get("id", "")),
-                    "title": title,
-                    "company": company,
-                    "location": f"{region} (удалённо)",
-                    "url": v.get("vac_url", ""),
-                    "desc": desc,
-                    "remote_ok": True
+                    "title": title, "company": company,
+                    "location": f"{region} (удалённо)", "url": v.get("vac_url", ""),
+                    "desc": desc, "remote_ok": True, "source": "trudvsem"
                 })
         except Exception as e:
             print("Ошибка trudvsem:", e)
-        time.sleep(0.4)
+        time.sleep(0.3)
     return jobs
 
 
-# ==== ИСТОЧНИК 3: Хабр Карьера ====
 def fetch_habr():
     jobs = []
     for q in ("ассистент", "секретарь", "делопроизводитель", "координатор", "закупки", "excel", "аналитик", "автоматизация", "финансы"):
@@ -225,12 +197,13 @@ def fetch_habr():
             r = requests.get(
                 "https://career.habr.com/api/frontend/vacancies",
                 params={"q": q, "remote": "true", "type": "all", "page": 1},
-                headers=HEADERS,
-                timeout=15
+                headers={**HEADERS, "Accept": "application/json"}, timeout=15
             )
             if r.status_code != 200:
+                print("habr status:", r.status_code, q)
                 continue
-            for v in (r.json().get("list", []) if isinstance(r.json(), dict) else []):
+            data = r.json()
+            for v in (data.get("list", []) if isinstance(data, dict) else []):
                 if not v.get("remote", True):
                     continue
                 comp = v.get("company") or {}
@@ -238,20 +211,16 @@ def fetch_habr():
                 href = v.get("href") or f"/vacancies/{v.get('id', '')}"
                 jobs.append({
                     "id": "habr_" + str(v.get("id", "")),
-                    "title": v.get("title", ""),
-                    "company": company,
-                    "location": "Россия (удалённо)",
-                    "url": "https://career.habr.com" + href,
-                    "desc": v.get("description", "") or "",
-                    "remote_ok": True
+                    "title": v.get("title", ""), "company": company,
+                    "location": "Россия (удалённо)", "url": "https://career.habr.com" + href,
+                    "desc": v.get("description", "") or "", "remote_ok": True, "source": "habr"
                 })
         except Exception as e:
             print("Ошибка habr:", e)
-        time.sleep(0.4)
+        time.sleep(0.3)
     return jobs
 
 
-# ==== ИСТОЧНИК 4: Публичные Telegram-каналы ====
 def fetch_telegram_channels():
     channels = ["getmatch_ru", "ru_remote_jobs", "udalenka_rabota", "remote_it"]
     jobs = []
@@ -265,68 +234,74 @@ def fetch_telegram_channels():
             if r.status_code != 200:
                 continue
             for post_id, raw_html in pattern.findall(r.text)[-20:]:
-                text = re.sub(r"<[^>]+>", " ", raw_html)
-                text = html.unescape(text)
+                text = html.unescape(re.sub(r"<[^>]+>", " ", raw_html))
                 text = re.sub(r"\s+", " ", text).strip()
                 if not text:
                     continue
-                title = text[:80] + ("..." if len(text) > 80 else "")
                 jobs.append({
-                    "id": f"tg_{post_id}",
-                    "title": title,
-                    "company": f"Telegram @{ch}",
-                    "location": "Россия (удалённо)",
-                    "url": f"https://t.me/{post_id}",
-                    "desc": text,
-                    "remote_ok": True
+                    "id": f"tg_{post_id}", "title": text[:80] + ("..." if len(text) > 80 else ""),
+                    "company": f"Telegram @{ch}", "location": "Россия (удалённо)",
+                    "url": f"https://t.me/{post_id}", "desc": text, "remote_ok": True, "source": "telegram"
                 })
         except Exception as e:
             print(f"Ошибка t.me/{ch}:", e)
-        time.sleep(0.4)
+        time.sleep(0.3)
     return jobs
 
 
 def send_telegram(job, salary_note):
     if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
-        print("Не заданы TELEGRAM_TOKEN или TELEGRAM_CHAT_ID")
         return
     text = (
         f"💼 <b>{html.escape(job['title'])}</b>\n"
         f"🏢 {html.escape(job['company'])}\n"
         f"📍 {html.escape(job['location'])}\n"
         f"💰 {html.escape(salary_note)}\n"
+        f"🌐 Источник: {job.get('source', '')}\n"
         f"🔗 {job['url']}"
     )
-    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
     requests.post(
-        url,
+        f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage",
         data={"chat_id": TELEGRAM_CHAT_ID, "text": text, "parse_mode": "HTML"},
         timeout=15
     )
 
 
+def interleave(lists):
+    out = []
+    max_len = max((len(lst) for lst in lists), default=0)
+    for i in range(max_len):
+        for lst in lists:
+            if i < len(lst):
+                out.append(lst[i])
+    return out
+
+
 def run_job_search():
     seen = load_seen()
-    all_jobs = []
-    for fetcher in (fetch_hh_rss, fetch_trudvsem, fetch_habr, fetch_telegram_channels):
-        try:
-            found = fetcher()
-            print(f"{fetcher.__name__}: получено {len(found)}")
-            all_jobs.extend(found)
-        except Exception as e:
-            print(f"Ошибка {fetcher.__name__}: {e}")
+    sources = [
+        ("hh", fetch_hh_rss()),
+        ("trudvsem", fetch_trudvsem()),
+        ("habr", fetch_habr()),
+        ("telegram", fetch_telegram_channels()),
+    ]
+    for name, found in sources:
+        print(f"Источник {name}: получено {len(found)}")
+
+    all_jobs = interleave([lst for _, lst in sources])
 
     sent = 0
+    sent_hh = 0
     for job in all_jobs:
         if sent >= MAX_SEND_PER_RUN:
             break
+        if job.get("source") == "hh" and sent_hh >= MAX_HH_PER_RUN:
+            continue
         jid = job.get("id")
         if not jid or jid in seen:
             continue
 
-        ok, reason = passes_filters(
-            job["title"], job["company"], job.get("desc", ""), job.get("remote_ok", False)
-        )
+        ok, reason = passes_filters(job["title"], job["company"], job.get("desc", ""), job.get("remote_ok", False))
         if not ok:
             continue
 
@@ -342,6 +317,8 @@ def run_job_search():
             send_telegram(job, salary_note)
             seen.add(jid)
             sent += 1
+            if job.get("source") == "hh":
+                sent_hh += 1
             time.sleep(0.3)
         except Exception as e:
             print("Ошибка отправки:", e)
