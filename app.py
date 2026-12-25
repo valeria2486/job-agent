@@ -22,65 +22,126 @@ TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "")
 GIST_ID = os.environ.get("GIST_ID", "")
+SUPERJOB_KEY = os.environ.get("SUPERJOB_API_KEY", "")
 GIST_FILENAME = "seen.json"
 
+# Поисковые запросы строго под ваши роли
 SEARCH_QUERIES = [
     "бизнес-ассистент удаленно",
-    "помощник руководителя удаленно",
-    "бизнес-координатор удаленно",
-    "координатор проектов удаленно",
-    "администратор проектов удаленно",
-    "операционный менеджер удаленно",
+    "бизнес координатор удаленно",
     "операционный ассистент удаленно",
-    "аналитик отчетности удаленно",
-    "специалист по автоматизации бизнес-процессов удаленно",
-    "финансовый ассистент удаленно",
-    "специалист по сверкам удаленно",
-    "менеджер по закупкам удаленно",
-    "секретарь удаленно",
-    "делопроизводитель удаленно",
-    "специалист по работе с таблицами удаленно",
-    "оператор excel удаленно",
+    "операционный помощник руководителя удаленно",
+    "личный помощник руководителя удаленно",
+    "личный ассистент удаленно",
+    "помощник руководителя удаленно",
+    "ассистент руководителя удаленно",
 ]
 
-ROLE_KEYWORDS = [
-    "бизнес-ассистент", "бизнес ассистент", "бизнес-координатор", "бизнес координатор",
-    "помощник руководителя", "ассистент руководителя", "ассистент ceo", "executive assistant",
-    "координатор проектов", "руководитель проектов", "администратор проектов", "project administrator",
-    "операционный менеджер", "операционный ассистент",
-    "аналитик отчетности", "аналитик отчётности",
-    "специалист по автоматизации", "автоматизация бизнес-процессов", "автоматизация процессов",
-    "финансовый ассистент", "специалист по сверкам", "сверка взаиморасчетов", "сверка взаиморасчётов", "сверки",
-    "менеджер по закупкам", "специалист по закупкам", "менеджер по снабжению", "специалист по снабжению",
-    "секретарь", "секретарь-референт", "документовед",
-    "делопроизводитель", "специалист по документообороту",
-    "специалист по работе с таблицами", "работа с таблицами", "оператор excel",
-    "excel", "google sheets", "google таблицы",
-    "координатор", "ассистент", "офис-менеджер", "административный менеджер"
+# Белый список ролей (проверяется ТОЛЬКО по заголовку вакансии)
+ROLE_TITLE_PHRASES = [
+    "бизнес ассистент",
+    "бизнес координатор",
+    "операционный ассистент",
+    "операционный помощник руководителя",
+    "операционный помощник директора",
+    "операционный помощник ceo",
+    "личный помощник руководителя",
+    "личный помощник директора",
+    "личный помощник ceo",
+    "личный помощник",
+    "личный ассистент",
+    "помощник руководителя",
+    "ассистент руководителя",
+    "business assistant",
+    "business coordinator",
+    "operations assistant",
+    "operational assistant",
+    "executive assistant",
+    "personal assistant",
+    "assistant to ceo",
 ]
 
-STOP_WORDS = [
-    "личные поручения", "личного характера", "заказ билетов", "бронирование ресторан",
-    "ресторан", "подарк", "клининг", "уборк", "личный водитель", "няня", "сиделка",
-    "семьи", "личных дел", "курьер", "водитель", "продавец", "кассир", "промоутер",
-    "колл-центр", "call-центр", "холодные звонки", "сетевой маркетинг", "страховой агент",
-    "вахта", "2/2", "3/3", "6/1", "сменный график", "работа по выходным", "без выходных",
-    "сутки", "английский b2", "английский c1", "english b2", "english c1",
-    "свободный английский", "fluent english",
-    "бизнес-аналитик", "бизнес аналитик", "системный аналитик", "data analyst",
-    "аналитик данных", "программист", "разработчик", "тестировщик", "devops",
-    "python-разработчик", "верстальщик"
+# Чёрный список по заголовку (нецелевые профессии)
+TITLE_BLACKLIST = [
+    "бухгалтер", "бухгалтери", "аудит", "аудитор", "налог", "юрист", "юридическ",
+    "продаж", "закупк", "снабжен", "логист", "секретар", "делопроизводител",
+    "документовед", "аналитик", "финанс", "экономист", "сметчик", "кассир",
+    "курьер", "водител", "рекрутер", "кадров", "колл центр", "call центр",
+    "диспетчер", "менеджер по работе с клиентами", "менеджер по продажам",
+]
+
+# Стоп-слова по графику / языку / продажам
+TEXT_STOP_WORDS = [
+    "вахта", "2/2", "3/3", "6/1", "сменный график", "работа по выходным",
+    "без выходных", "сутки", "английский b2", "английский c1",
+    "english b2", "english c1", "свободный английский", "fluent english",
+    "холодные звонки", "колл-центр", "call-центр", "сетевой маркетинг",
+    "страховой агент",
+]
+
+# Признаки личных поручений
+ERRAND_PATTERNS = [
+    r"личн\w*\s+поручен",
+    r"поручен\w*\s+личн",
+    r"поручения\s+личного\s+характера",
+    r"заказ\w*\s+(?:столик|билет|подар)",
+    r"бронирован\w*\s+(?:столик|ресторан|билет|гостиниц)",
+    r"забронировать\s+(?:столик|ресторан|билет)",
+    r"купить\s+(?:билет|подар|цветы|продукты|лекарств)",
+    r"авиабилет",
+    r"жд\s*билет",
+    r"театральн\w*\s+билет",
+    r"столик\w*\s+в\s+ресторан",
+    r"ресторан\w*\s+столик",
+    r"подарк",
+    r"клининг",
+    r"уборк",
+    r"нян[яию]",
+    r"сиделк",
+    r"личн\w*\s+водител",
+    r"забрать\s+дет",
+    r"встретить\s+дет",
+    r"отвезти\s+дет",
+    r"бытов\w*\s+поручен",
+    r"оплат\w*\s+(?:квитанц|коммуналк)",
+    r"семейн\w*\s+поручен",
 ]
 
 MIN_SALARY = 100000
-MAX_SEND_PER_RUN = 15
-MAX_HH_PER_RUN = 6
-CHECK_EVERY_HOURS = 4
+MAX_SEND_PER_RUN = 30
+MAX_HH_PER_RUN = 15
+CHECK_EVERY_MINUTES = 15
 
 SEEN_FILE = "seen.json"
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
 }
+
+
+def norm_title(t: str) -> str:
+    t = t.lower()
+    t = re.sub(r'[–—_/]+', ' ', t)
+    t = re.sub(r'\s+', ' ', t)
+    return t.strip()
+
+
+def normalize_key(title: str, company: str) -> str:
+    s = f"{title} {company}".lower()
+    s = re.sub(r'\b(ооо|оао|зао|пао|ао|ип|llc|ltd|inc)\b', '', s)
+    s = re.sub(r'\W+', '', s)
+    return s
+
+
+def has_personal_errands(text: str) -> bool:
+    t = text.lower()
+    # Исключаем отрицания ("без личных поручений")
+    t = re.sub(
+        r"(?:без|не\s+включа\w*|не\s+входят|не\s+предусмотрен\w*|не\s+требу\w*)[^.!?\n]{0,40}"
+        r"(?:личн\w*\s+поручен\w*|поручен\w*\s+личн\w*|личного\s+характера)",
+        " ", t
+    )
+    t = re.sub(r"без\s+(?:заказа|бронирования)\s+(?:столик|билет|ресторан)", " ", t)
+    return any(re.search(p, t) for p in ERRAND_PATTERNS)
 
 
 def load_seen():
@@ -100,8 +161,15 @@ def load_seen():
                 if f and "content" in f:
                     data = json.loads(f["content"])
                     if isinstance(data, list):
-                        print(f"seen.json загружен из Gist: {len(data)} записей")
-                        return set(str(x) for x in data)
+                        res = set()
+                        for x in data:
+                            s = str(x)
+                            if s.startswith("id:") or s.startswith("key:"):
+                                res.add(s)
+                            else:
+                                res.add("id:" + s)
+                        print(f"seen.json загружен из Gist: {len(res)} записей")
+                        return res
             else:
                 print("Gist load status:", r.status_code, r.text[:200])
         except Exception as e:
@@ -117,7 +185,7 @@ def load_seen():
 
 
 def save_seen(seen):
-    items = sorted(list(seen))[-3000:]
+    items = sorted(list(seen))[-5000:]
     if GITHUB_TOKEN and GIST_ID:
         try:
             content = json.dumps(items, ensure_ascii=False)
@@ -148,17 +216,36 @@ def save_seen(seen):
 def parse_salary(text: str):
     t = text.lower().replace("\u00a0", " ")
     nums = []
-    for m in re.finditer(r'(\d{2,3}(?:[ \d]{1,4}\d)?)\s*(к|k|тыс|000|₽|руб|т\.р)', t):
+
+    # Вилки без валюты: 100 000 - 150 000
+    for m in re.finditer(r'(\d{2,3}[ \d]{3})\s*[-–—]\s*(\d{2,3}[ \d]{3})', t):
+        a = int(re.sub(r'\D', '', m.group(1)))
+        b = int(re.sub(r'\D', '', m.group(2)))
+        for v in (a, b):
+            if 30000 <= v <= 1000000:
+                nums.append(v)
+
+    # Суммы с суффиксами: 100 000 руб, 100 000 RUR, 120к, 150 тыс, 100 000 ₽
+    for m in re.finditer(
+        r'(?:от\s+|до\s+)?(\d{2,3}(?:[ \d]{2,4})?|\d{4,6})\s*(к|k|тыс\.?|т\.?\s*р\.?|000|₽|руб\.?|rur|rub)',
+        t
+    ):
         raw = re.sub(r'\D', '', m.group(1))
         if not raw:
             continue
         val = int(raw)
-        suffix = m.group(2)
-        if suffix in ("к", "k", "тыс", "т.р"):
+        suf = m.group(2)
+        if suf in ("к", "k", "тыс", "тыс.", "т.р", "т.р.", "т р", "т р.", "000"):
             val *= 1000
-        elif val < 1000:
-            continue
-        nums.append(val)
+        if 30000 <= val <= 1000000:
+            nums.append(val)
+
+    # Суммы после "от", "з/п", "зарплата", "оклад"
+    for m in re.finditer(r'(?:от|до|з/п|зарплата|оклад)[^\d]{0,10}(\d{2,3}[ \d]{3})', t):
+        val = int(re.sub(r'\D', '', m.group(1)))
+        if 30000 <= val <= 1000000:
+            nums.append(val)
+
     if not nums:
         return None, None
     return min(nums), max(nums)
@@ -170,21 +257,35 @@ def is_remote(text: str) -> bool:
 
 
 def passes_filters(title: str, company: str, description: str, source_remote_ok=False):
+    t_norm = norm_title(title)
     full = f"{title} {company} {description}".lower()
-    if any(sw in full for sw in STOP_WORDS):
+
+    # 1. Чёрный список по заголовку (бухгалтер, аудит и т.д.)
+    if any(bad in t_norm for bad in TITLE_BLACKLIST):
+        return False, "чёрный список роли"
+
+    # 2. Строгий белый список ролей только по заголовку
+    if not any(role in t_norm for role in ROLE_TITLE_PHRASES):
+        return False, "не целевая роль"
+
+    # 3. Стоп-слова по графику/языку/звонкам
+    if any(sw in full for sw in TEXT_STOP_WORDS):
         return False, "стоп-слово"
+
+    # 4. Удалёнка
     if not source_remote_ok and not is_remote(full):
         return False, "не удалёнка"
-    if not any(kw in full for kw in ROLE_KEYWORDS):
-        return False, "не по роли"
+
+    # 5. Личные поручения
+    if has_personal_errands(full):
+        return False, "личные поручения"
+
+    # 6. Зарплата: от 100 000 или не указана
     s_min, s_max = parse_salary(full)
     if s_max is not None and s_max < MIN_SALARY:
         return False, f"зп ниже {MIN_SALARY}"
+
     return True, "OK"
-
-
-def normalize_key(title: str, company: str) -> str:
-    return re.sub(r'\W+', '', (title + company).lower())
 
 
 def fetch_hh_rss():
@@ -193,8 +294,15 @@ def fetch_hh_rss():
         try:
             r = requests.get(
                 "https://hh.ru/search/vacancy/rss",
-                params={"text": q, "area": "113", "schedule": "remote", "search_period": "3"},
-                headers=HEADERS, timeout=20
+                params={
+                    "text": q,
+                    "area": "113",
+                    "schedule": "remote",
+                    "search_period": "1",
+                    "order_by": "publication_time",
+                },
+                headers=HEADERS,
+                timeout=20
             )
             if r.status_code != 200:
                 continue
@@ -205,21 +313,23 @@ def fetch_hh_rss():
                 desc = html.unescape(re.sub(r"<[^>]+>", " ", item.findtext("description") or ""))
                 parts = title.split(" — ")
                 company = parts[-1] if len(parts) >= 2 else "hh.ru"
+                m = re.search(r'/vacancy/(\d+)', link)
+                vid = ("hh_" + m.group(1)) if m else ("hh_" + normalize_key(title, company)[-32:])
                 jobs.append({
-                    "id": "hh_" + re.sub(r'\W+', '', link)[-40:],
+                    "id": vid,
                     "title": title, "company": company,
                     "location": "Россия (удалённо)", "url": link,
                     "desc": desc, "remote_ok": True, "source": "hh"
                 })
         except Exception as e:
             print("Ошибка hh RSS:", e)
-        time.sleep(0.3)
+        time.sleep(0.25)
     return jobs
 
 
 def fetch_trudvsem():
     jobs = []
-    for query in ("удаленно", "дистанционно", "секретарь", "делопроизводитель", "отчетность"):
+    for query in ("бизнес-ассистент", "помощник руководителя", "ассистент руководителя", "личный ассистент", "координатор"):
         try:
             r = requests.get(
                 "https://opendata.trudvsem.ru/api/v1/vacancies",
@@ -243,17 +353,17 @@ def fetch_trudvsem():
                     "id": "trud_" + str(v.get("id", "")),
                     "title": title, "company": company,
                     "location": f"{region} (удалённо)", "url": v.get("vac_url", ""),
-                    "desc": desc, "remote_ok": True, "source": "trudvsem"
+                    "desc": desc, "remote_ok": False, "source": "trudvsem"
                 })
         except Exception as e:
             print("Ошибка trudvsem:", e)
-        time.sleep(0.3)
+        time.sleep(0.25)
     return jobs
 
 
 def fetch_habr():
     jobs = []
-    for q in ("ассистент", "секретарь", "делопроизводитель", "координатор", "закупки", "excel", "отчетность", "документооборот", "финансовый ассистент"):
+    for q in ("бизнес-ассистент", "помощник руководителя", "ассистент руководителя", "личный ассистент", "бизнес-координатор", "операционный ассистент"):
         try:
             r = requests.get(
                 "https://career.habr.com/api/frontend/vacancies",
@@ -261,7 +371,6 @@ def fetch_habr():
                 headers={**HEADERS, "Accept": "application/json"}, timeout=15
             )
             if r.status_code != 200:
-                print("habr status:", r.status_code, q)
                 continue
             data = r.json()
             for v in (data.get("list", []) if isinstance(data, dict) else []):
@@ -278,12 +387,12 @@ def fetch_habr():
                 })
         except Exception as e:
             print("Ошибка habr:", e)
-        time.sleep(0.3)
+        time.sleep(0.25)
     return jobs
 
 
 def fetch_telegram_channels():
-    channels = ["getmatch_ru", "ru_remote_jobs", "udalenka_rabota", "remote_it"]
+    channels = ["getmatch_ru", "ru_remote_jobs", "udalenka_rabota"]
     jobs = []
     pattern = re.compile(
         r'data-post="([^"]+)"[^>]*>.*?<div class="tgme_widget_message_text[^"]*"[^>]*>(.*?)</div>',
@@ -294,19 +403,59 @@ def fetch_telegram_channels():
             r = requests.get(f"https://t.me/s/{ch}", headers=HEADERS, timeout=15)
             if r.status_code != 200:
                 continue
-            for post_id, raw_html in pattern.findall(r.text)[-20:]:
+            for post_id, raw_html in pattern.findall(r.text)[-25:]:
                 text = html.unescape(re.sub(r"<[^>]+>", " ", raw_html))
                 text = re.sub(r"\s+", " ", text).strip()
                 if not text:
                     continue
+                # Для Telegram проверяем роль по всему тексту, но в title кладём начало
+                if not any(role in text.lower() for role in ROLE_TITLE_PHRASES):
+                    continue
                 jobs.append({
-                    "id": f"tg_{post_id}", "title": text[:80] + ("..." if len(text) > 80 else ""),
-                    "company": f"Telegram @{ch}", "location": "Россия (удалённо)",
-                    "url": f"https://t.me/{post_id}", "desc": text, "remote_ok": True, "source": "telegram"
+                    "id": f"tg_{post_id}",
+                    "title": text[:100] + ("..." if len(text) > 100 else ""),
+                    "company": f"Telegram @{ch}",
+                    "location": "Россия (удалённо)",
+                    "url": f"https://t.me/{post_id}",
+                    "desc": text, "remote_ok": True, "source": "telegram"
                 })
         except Exception as e:
             print(f"Ошибка t.me/{ch}:", e)
-        time.sleep(0.3)
+        time.sleep(0.25)
+    return jobs
+
+
+def fetch_superjob():
+    if not SUPERJOB_KEY:
+        print("SUPERJOB_API_KEY не задан — пропускаем SuperJob")
+        return []
+    jobs = []
+    headers = {"X-Api-App-Id": SUPERJOB_KEY}
+    for query in ("бизнес-ассистент", "помощник руководителя", "личный ассистент", "операционный ассистент", "бизнес-координатор"):
+        try:
+            r = requests.get(
+                "https://api.superjob.ru/2.0/vacancies/",
+                headers=headers,
+                params={"keyword": query, "count": 20},
+                timeout=20
+            )
+            if r.status_code != 200:
+                print("SuperJob status:", r.status_code)
+                continue
+            for v in r.json().get("objects", []):
+                title = html.unescape(v.get("profession", ""))
+                company = html.unescape(v.get("firm_name", ""))
+                link = v.get("link", "")
+                desc = html.unescape(v.get("candidat", "") or "")
+                jobs.append({
+                    "id": "sj_" + str(v.get("id", "")),
+                    "title": title, "company": company,
+                    "location": "Россия (удалённо)", "url": link,
+                    "desc": desc, "remote_ok": False, "source": "superjob"
+                })
+        except Exception as e:
+            print("Ошибка SuperJob:", e)
+        time.sleep(0.25)
     return jobs
 
 
@@ -321,11 +470,13 @@ def send_telegram(job, salary_note):
         f"🌐 Источник: {job.get('source', '')}\n"
         f"🔗 {job['url']}"
     )
-    requests.post(
+    r = requests.post(
         f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage",
         data={"chat_id": TELEGRAM_CHAT_ID, "text": text, "parse_mode": "HTML"},
         timeout=15
     )
+    if r.status_code != 200:
+        print("Telegram error:", r.status_code, r.text[:200])
 
 
 def interleave(lists):
@@ -345,6 +496,7 @@ def run_job_search():
         ("trudvsem", fetch_trudvsem()),
         ("habr", fetch_habr()),
         ("telegram", fetch_telegram_channels()),
+        ("superjob", fetch_superjob()),
     ]
     for name, found in sources:
         print(f"Источник {name}: получено {len(found)}")
@@ -353,8 +505,6 @@ def run_job_search():
 
     sent = 0
     sent_hh = 0
-    batch_seen_ids = set()
-    batch_seen_keys = set()
 
     for job in all_jobs:
         if sent >= MAX_SEND_PER_RUN:
@@ -364,10 +514,10 @@ def run_job_search():
 
         jid = str(job.get("id", ""))
         key = normalize_key(job.get("title", ""), job.get("company", ""))
+        id_marker = f"id:{jid}"
+        key_marker = f"key:{key}"
 
-        if not jid or jid in seen or jid in batch_seen_ids:
-            continue
-        if key in batch_seen_keys:
+        if not jid or id_marker in seen or key_marker in seen:
             continue
 
         ok, reason = passes_filters(job["title"], job["company"], job.get("desc", ""), job.get("remote_ok", False))
@@ -384,9 +534,8 @@ def run_job_search():
 
         try:
             send_telegram(job, salary_note)
-            seen.add(jid)
-            batch_seen_ids.add(jid)
-            batch_seen_keys.add(key)
+            seen.add(id_marker)
+            seen.add(key_marker)
             sent += 1
             if job.get("source") == "hh":
                 sent_hh += 1
@@ -404,7 +553,7 @@ def background_worker():
             run_job_search()
         except Exception as e:
             print("Ошибка в фоне:", e)
-        time.sleep(CHECK_EVERY_HOURS * 3600)
+        time.sleep(CHECK_EVERY_MINUTES * 60)
 
 
 if __name__ == "__main__":
