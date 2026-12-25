@@ -319,7 +319,7 @@ def fetch_zarplata():
             r = requests.get("https://www.zarplata.ru/vacancies", params={"query": q, "remote": "1"}, headers=HEADERS, timeout=20)
             if r.status_code != 200:
                 continue
-            soup = BeautifulSoup(r.text, "lxml")
+            soup = BeautifulSoup(r.text, "html.parser")
             for card in soup.select("[data-testid='vacancy-card']"):
                 title_el = card.select_one("h3, a[data-testid='vacancy-title']")
                 if not title_el:
@@ -347,7 +347,7 @@ def fetch_avito():
             r = requests.get("https://www.avito.ru/rossiya/vakansii", params={"q": q}, headers=HEADERS, timeout=20)
             if r.status_code != 200:
                 continue
-            soup = BeautifulSoup(r.text, "lxml")
+            soup = BeautifulSoup(r.text, "html.parser")
             for card in soup.select("[data-marker='item']"):
                 title_el = card.select_one("[itemprop='name'], h3")
                 if not title_el:
@@ -374,7 +374,7 @@ def fetch_rabota():
             r = requests.get("https://www.rabota.ru/vacancies", params={"query": q, "schedule": "remote"}, headers=HEADERS, timeout=20)
             if r.status_code != 200:
                 continue
-            soup = BeautifulSoup(r.text, "lxml")
+            soup = BeautifulSoup(r.text, "html.parser")
             for card in soup.select("[data-testid='vacancy-card'], article"):
                 title_el = card.select_one("h3, a[data-testid='vacancy-title']")
                 if not title_el:
@@ -401,7 +401,7 @@ def fetch_gorodrabot():
             r = requests.get("https://gorodrabot.ru/vacancies", params={"q": q, "remote": "1"}, headers=HEADERS, timeout=20)
             if r.status_code != 200:
                 continue
-            soup = BeautifulSoup(r.text, "lxml")
+            soup = BeautifulSoup(r.text, "html.parser")
             for card in soup.select(".vacancy-item, article"):
                 title_el = card.select_one("a, h3")
                 if not title_el:
@@ -427,7 +427,7 @@ def fetch_geekjob():
             r = requests.get("https://geekjob.ru/vacancies", params={"q": q}, headers=HEADERS, timeout=20)
             if r.status_code != 200:
                 continue
-            soup = BeautifulSoup(r.text, "lxml")
+            soup = BeautifulSoup(r.text, "html.parser")
             for card in soup.select(".vacancy-card, article"):
                 title_el = card.select_one("a, h3")
                 if not title_el:
